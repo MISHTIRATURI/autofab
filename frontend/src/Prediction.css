@@ -187,3 +187,137 @@
     padding: 17px;
   }
 }
+
+.recommendations-section {
+  margin-top: 30px;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+
+.recommendations-heading h3 {
+  margin: 0 0 8px;
+  color: #171717;
+}
+
+.recommendations-heading p {
+  margin: 0;
+  color: #737373;
+  font-size: 14px;
+}
+
+.recommendation-progress {
+  margin: 22px 0;
+  color: #525252;
+  font-size: 14px;
+}
+
+.recommendation-progress-track {
+  height: 8px;
+  margin-top: 10px;
+  overflow: hidden;
+  background: #e5e7eb;
+  border-radius: 20px;
+}
+
+.recommendation-progress-fill {
+  height: 100%;
+  background: #16a34a;
+  border-radius: 20px;
+  transition: width 0.3s ease;
+}
+
+.recommendation-list {
+  display: grid;
+  gap: 14px;
+}
+
+.recommendation-card {
+  padding: 17px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.recommendation-card.completed {
+  background: #f8faf8;
+  border-color: #86b98d;
+}
+
+.recommendation-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recommendation-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  color: #171717;
+  cursor: pointer;
+}
+
+.recommendation-checkbox input {
+  width: 17px;
+  height: 17px;
+  accent-color: #16a34a;
+}
+
+.recommendation-card.completed .recommendation-checkbox span {
+  text-decoration: line-through;
+  color: #737373;
+}
+
+.recommendation-card > p {
+  margin: 12px 0;
+  color: #737373;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.recommendation-action {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  background: #f5f5f5;
+  border-radius: 8px;
+  color: #404040;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.recommendation-priority {
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #f5f5f5;
+  color: #525252;
+}
+
+.recommendation-priority.critical,
+.recommendation-priority.high {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.recommendation-priority.medium {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+@media (max-width: 600px) {
+  .recommendations-section {
+    padding: 16px;
+  }
+
+  .recommendation-top {
+    align-items: flex-start;
+  }
+}
