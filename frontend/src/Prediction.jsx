@@ -31,8 +31,11 @@ function Prediction() {
   const [inputs, setInputs] = useState({})
   const [originalResult, setOriginalResult] = useState(null)
   const [modifiedResult, setModifiedResult] = useState(null)
+  const [recommendations, setRecommendations] = useState([])
+  const [optimisationLoading, setOptimisationLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [recommendationMessage, setRecommendationMessage] = useState("")
 
   useEffect(() => {
     fetchProjects()
@@ -100,11 +103,32 @@ function Prediction() {
     return result
   }
 
+  async function fetchRecommendations(data) {
+    const response = await fetch("/api/optimise", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(data)
+    })
+
+    const result = await response.json()
+
+    if (!response.ok) {
+      throw new Error(result.error || "Could not generate recommendations")
+    }
+
+    return result
+  }
+
   async function runOriginalPrediction() {
     setError("")
+    setRecommendationMessage("")
     setOriginalResult(null)
     setModifiedResult(null)
+    setRecommendations([])
     setLoading(true)
+    setOptimisationLoading(true)
 
     try {
       const data = getProjectData()
@@ -112,10 +136,19 @@ function Prediction() {
 
       setInputs({ ...data })
       setOriginalResult(result)
+
+      try {
+        const optimisation = await fetchRecommendations(data)
+        setRecommendations(optimisation.recommendations || [])
+        setRecommendationMessage(optimisation.message || "")
+      } catch (err) {
+        setRecommendationMessage(err.message)
+      }
     } catch (err) {
       setError(err.message)
     } finally {
       setLoading(false)
+      setOptimisationLoading(false)
     }
   }
 
@@ -134,6 +167,12 @@ function Prediction() {
     }
   }
 
+  function applyRecommendation(recommendation) {
+    setInputs({ ...recommendation.suggested_inputs })
+    setModifiedResult(null)
+    setError("")
+  }
+
   function updateInput(key, value, type) {
     setInputs(previous => ({
       ...previous,
@@ -141,6 +180,8 @@ function Prediction() {
         ? value === "" ? "" : Number(value)
         : value
     }))
+
+    setModifiedResult(null)
   }
 
   function formatCurrency(value) {
@@ -216,6 +257,8 @@ function Prediction() {
             setInputs({})
             setOriginalResult(null)
             setModifiedResult(null)
+            setRecommendations([])
+            setRecommendationMessage("")
             setError("")
           }}
         >
@@ -236,7 +279,7 @@ function Prediction() {
 
         <button
           onClick={runOriginalPrediction}
-          disabled={loading || !selectedId}
+          disabled={loading || optimisationLoading || !selectedId}
         >
           {loading ? "Analysing..." : "Run Original Prediction"}
         </button>
@@ -257,12 +300,90 @@ function Prediction() {
             />
           </div>
 
+          <div className="automatic-recommendations">
+            <div className="optimisation-heading">
+              <h3>AI Cost Optimisation Recommendations</h3>
+              <p>
+                Alternative project configurations evaluated using rule-based
+                changes and ML predictions.
+              </p>
+            </div>
+
+            {optimisationLoading ? (
+              <p className="prediction-muted">
+                Generating recommendations...
+              </p>
+            ) : recommendations.length > 0 ? (
+              <div className="recommendation-list">
+                {recommendations.map((item, index) => (
+                  <div className="recommendation-card" key={item.field}>
+                    <div className="recommendation-top">
+                      <h4>{index + 1}. {item.factor}</h4>
+                      <span className={`risk-label ${item.predicted_risk?.toLowerCase()}`}>
+                        {item.predicted_risk} Risk
+                      </span>
+                    </div>
+
+                    <p>{item.reason}</p>
+
+                    <div className="recommendation-values">
+                      <div>
+                        <span>Current Value</span>
+                        <strong>{item.original_value}</strong>
+                      </div>
+
+                      <div>
+                        <span>Suggested Value</span>
+                        <strong>{item.suggested_value}</strong>
+                      </div>
+
+                      <div>
+                        <span>Predicted Final Cost</span>
+                        <strong>{formatCurrency(item.predicted_final_cost_inr)}</strong>
+                      </div>
+                    </div>
+
+                    <div className={`recommendation-savings ${
+                      item.predicted_savings_inr > 0
+                        ? "cost-reduced"
+                        : item.predicted_savings_inr < 0
+                          ? "cost-increased"
+                          : ""
+                    }`}>
+                      {item.predicted_savings_inr > 0
+                        ? `Predicted savings: ${formatCurrency(item.predicted_savings_inr)}`
+                        : item.predicted_savings_inr < 0
+                          ? `Predicted increase: ${formatCurrency(Math.abs(item.predicted_savings_inr))}`
+                          : "No predicted cost change"}
+                    </div>
+
+                    <button
+                      className="optimisation-button"
+                      onClick={() => applyRecommendation(item)}
+                    >
+                      Apply Recommendation
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="prediction-muted">
+                {recommendationMessage || "No recommendations available for this project."}
+              </p>
+            )}
+
+            <p className="prediction-disclaimer">
+              These are indicative model scenarios, not guaranteed cost savings.
+              Confirm technical feasibility before changing project specifications.
+            </p>
+          </div>
+
           <div className="optimisation-editor">
             <div className="optimisation-heading">
               <h3>What-If Cost Optimisation</h3>
               <p>
-                Change project factors below and check how the predicted cost changes.
-                These changes will not update your saved project.
+                Change project factors manually or apply an automatic
+                recommendation above. These changes will not update your saved project.
               </p>
             </div>
 
