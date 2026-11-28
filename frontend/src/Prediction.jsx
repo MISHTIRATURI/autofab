@@ -2,12 +2,35 @@
 import { useEffect, useState } from "react"
 import "./Prediction.css"
 
+const editableFields = [
+  { key: "material_quality", label: "Material Quality", type: "select", options: ["Standard", "Premium", "Luxury"] },
+  { key: "booth_width_m", label: "Booth Width (m)", type: "number", min: 1, step: 0.5 },
+  { key: "booth_depth_m", label: "Booth Depth (m)", type: "number", min: 1, step: 0.5 },
+  { key: "booth_height_m", label: "Booth Height (m)", type: "number", min: 1, step: 0.5 },
+  { key: "led_screen_area_sqm", label: "LED Screen Area (sqm)", type: "number", min: 0 },
+  { key: "lighting_points", label: "Lighting Points", type: "number", min: 0, step: 1 },
+  { key: "branding_area_sqm", label: "Branding Area (sqm)", type: "number", min: 0 },
+  { key: "planned_workers", label: "Planned Workers", type: "number", min: 1, step: 1 },
+  { key: "planned_labour_hours", label: "Planned Labour Hours", type: "number", min: 1 },
+  { key: "transport_distance_km", label: "Transport Distance (km)", type: "number", min: 0 },
+  { key: "transport_trips", label: "Transport Trips", type: "number", min: 1, step: 1 },
+  { key: "planned_installation_days", label: "Installation Days", type: "number", min: 1, step: 1 },
+  { key: "design_revisions_at_quote", label: "Design Revisions", type: "number", min: 0, step: 1 },
+  { key: "estimated_material_cost_inr", label: "Material Cost (₹)", type: "number", min: 0 },
+  { key: "estimated_labour_cost_inr", label: "Labour Cost (₹)", type: "number", min: 0 },
+  { key: "estimated_branding_cost_inr", label: "Branding Cost (₹)", type: "number", min: 0 },
+  { key: "estimated_led_electrical_cost_inr", label: "LED and Electrical Cost (₹)", type: "number", min: 0 },
+  { key: "estimated_transport_cost_inr", label: "Transport Cost (₹)", type: "number", min: 0 },
+  { key: "estimated_installation_cost_inr", label: "Installation Cost (₹)", type: "number", min: 0 },
+  { key: "estimated_other_cost_inr", label: "Other Cost (₹)", type: "number", min: 0 }
+]
+
 function Prediction() {
   const [projects, setProjects] = useState([])
   const [selectedId, setSelectedId] = useState("")
-  const [result, setResult] = useState(null)
-  const [predictionInputs, setPredictionInputs] = useState(null)
-  const [completedActions, setCompletedActions] = useState({})
+  const [inputs, setInputs] = useState({})
+  const [originalResult, setOriginalResult] = useState(null)
+  const [modifiedResult, setModifiedResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
@@ -34,64 +57,90 @@ function Prediction() {
     }
   }
 
-  async function runPrediction() {
-    setError("")
-    setResult(null)
-    setPredictionInputs(null)
-    setCompletedActions({})
-
+  function getProjectData() {
     const project = projects.find(
       item => String(item.id) === selectedId
     )
 
     if (!project) {
-      setError("Please select a project")
-      return
+      throw new Error("Please select a project")
     }
 
-    let projectData = project.project_data
+    let data = project.project_data
 
-    if (typeof projectData === "string") {
-      try {
-        projectData = JSON.parse(projectData)
-      } catch {
-        setError("Project data is not valid JSON")
-        return
-      }
+    if (typeof data === "string") {
+      data = JSON.parse(data)
     }
 
-    if (!projectData || typeof projectData !== "object") {
-      setError("Project details are missing")
-      return
+    if (!data || typeof data !== "object") {
+      throw new Error("Project details are missing")
     }
 
+    return data
+  }
+
+  async function predictCost(data) {
+    const response = await fetch("/api/predict", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(data)
+    })
+
+    const result = await response.json()
+
+    if (!response.ok) {
+      throw new Error(
+        result.error ||
+        `Prediction failed. Missing fields: ${(result.missing_fields || []).join(", ")}`
+      )
+    }
+
+    return result
+  }
+
+  async function runOriginalPrediction() {
+    setError("")
+    setOriginalResult(null)
+    setModifiedResult(null)
     setLoading(true)
 
     try {
-      const response = await fetch("/api/predict", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(projectData)
-      })
+      const data = getProjectData()
+      const result = await predictCost(data)
 
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(
-          data.error ||
-          `Prediction failed. Missing fields: ${(data.missing_fields || []).join(", ")}`
-        )
-      }
-
-      setResult(data)
-      setPredictionInputs(projectData)
+      setInputs({ ...data })
+      setOriginalResult(result)
     } catch (err) {
       setError(err.message)
     } finally {
       setLoading(false)
     }
+  }
+
+  async function runModifiedPrediction() {
+    setError("")
+    setModifiedResult(null)
+    setLoading(true)
+
+    try {
+      const result = await predictCost(inputs)
+      setModifiedResult(result)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function updateInput(key, value, type) {
+    setInputs(previous => ({
+      ...previous,
+      [key]: type === "number"
+        ? value === "" ? "" : Number(value)
+        : value
+    }))
   }
 
   function formatCurrency(value) {
@@ -102,155 +151,58 @@ function Prediction() {
     }).format(value || 0)
   }
 
-  function getRecommendations(inputs, prediction) {
-    const suggestions = []
-    const estimate = Number(inputs.initial_estimate_inr) || 0
+  function ResultCard({ title, result }) {
+    if (!result) return null
 
-    const costFactors = [
-      {
-        key: "estimated_material_cost_inr",
-        title: "Control material costs",
-        reason: "Material expenses are a significant part of the estimated budget.",
-        action: "Compare 2–3 supplier quotations, negotiate bulk rates and check material wastage before ordering."
-      },
-      {
-        key: "estimated_labour_cost_inr",
-        title: "Optimise labour expenses",
-        reason: "Labour costs need careful monitoring.",
-        action: "Prepare worker schedules, assign clear responsibilities and minimise unnecessary overtime."
-      },
-      {
-        key: "estimated_branding_cost_inr",
-        title: "Review branding expenses",
-        reason: "Branding costs can increase with additional design and production requirements.",
-        action: "Finalise branding artwork early, standardise print sizes and avoid last-minute changes."
-      },
-      {
-        key: "estimated_led_electrical_cost_inr",
-        title: "Optimise LED and electrical costs",
-        reason: "LED and electrical requirements can increase project expenses.",
-        action: "Review screen dimensions, lighting requirements and power consumption before confirming equipment."
-      },
-      {
-        key: "estimated_transport_cost_inr",
-        title: "Reduce transportation expenses",
-        reason: "Transportation is an important cost component.",
-        action: "Combine deliveries, plan routes in advance and confirm vehicle requirements before dispatch."
-      },
-      {
-        key: "estimated_installation_cost_inr",
-        title: "Plan installation efficiently",
-        reason: "Installation expenses should be controlled before the event begins.",
-        action: "Prepare an installation schedule, confirm equipment availability and avoid repeated setup work."
-      },
-      {
-        key: "estimated_other_cost_inr",
-        title: "Review miscellaneous expenses",
-        reason: "Other expenses can contain unexpected or overlooked costs.",
-        action: "Review miscellaneous purchases, vendor charges and additional event requirements."
-      }
-    ]
+    return (
+      <div className="optimisation-result-card">
+        <h3>{title}</h3>
 
-    costFactors.forEach(factor => {
-      const amount = Number(inputs[factor.key]) || 0
+        <div className="optimisation-result-item">
+          <span>Initial Estimate</span>
+          <strong>{formatCurrency(result.initial_estimate_inr)}</strong>
+        </div>
 
-      if (estimate > 0 && amount / estimate >= 0.2) {
-        suggestions.push({
-          ...factor,
-          priority: "High"
-        })
-      }
-    })
+        <div className="optimisation-result-item">
+          <span>Predicted Final Cost</span>
+          <strong>{formatCurrency(result.predicted_final_cost_inr)}</strong>
+        </div>
 
-    if (Number(inputs.design_revisions_at_quote) >= 3) {
-      suggestions.push({
-        title: "Minimise design revisions",
-        reason: "Multiple design revisions can increase fabrication time and expenses.",
-        action: "Get client approval on the final design, dimensions and branding before starting fabrication.",
-        priority: "High"
-      })
-    }
+        <div className="optimisation-result-item">
+          <span>Predicted Overrun</span>
+          <strong>{formatCurrency(result.predicted_overrun_amount_inr)}</strong>
+        </div>
 
-    if (Number(inputs.transport_distance_km) >= 100 ||
-        Number(inputs.transport_trips) >= 4) {
-      suggestions.push({
-        title: "Improve transportation planning",
-        reason: "Long-distance transport or multiple trips can increase logistics costs.",
-        action: "Consolidate deliveries, coordinate supplier dispatches and plan the most efficient route.",
-        priority: "Medium"
-      })
-    }
+        <div className="optimisation-result-item">
+          <span>Overrun Percentage</span>
+          <strong>{result.predicted_overrun_percent}%</strong>
+        </div>
 
-    if (
-      Number(inputs.planned_workers) > 0 &&
-      Number(inputs.planned_labour_hours) >
-      Number(inputs.planned_workers) *
-      8 *
-      Math.max(1, Number(inputs.event_duration_days) || 1)
-    ) {
-      suggestions.push({
-        title: "Review workforce allocation",
-        reason: "Planned labour hours may require extended shifts or overtime.",
-        action: "Distribute tasks across workers, prepare realistic shifts and monitor overtime requirements.",
-        priority: "Medium"
-      })
-    }
-
-    if (
-      Number(inputs.planned_installation_days) <= 1 &&
-      Number(inputs.booth_area_sqm) >= 50
-    ) {
-      suggestions.push({
-        title: "Review installation timeline",
-        reason: "A large display area with limited installation time can create execution pressure.",
-        action: "Prepare a detailed installation schedule, arrange backup workers and confirm materials before setup.",
-        priority: "High"
-      })
-    }
-
-    if (prediction.predicted_risk === "High") {
-      suggestions.unshift({
-        title: "Conduct an immediate budget review",
-        reason: "The model has classified this project as high risk.",
-        action: "Review all cost components, obtain updated vendor quotations and get management approval before committing expenses.",
-        priority: "Critical"
-      })
-    } else if (prediction.predicted_risk === "Medium") {
-      suggestions.unshift({
-        title: "Create a cost control plan",
-        reason: "The model has identified a moderate possibility of cost overrun.",
-        action: "Monitor major expenses regularly and maintain a contingency reserve based on business policy.",
-        priority: "High"
-      })
-    }
-
-    if (suggestions.length === 0) {
-      suggestions.push({
-        title: "Maintain regular cost monitoring",
-        reason: "No major cost driver was identified by the current recommendation rules.",
-        action: "Track supplier invoices, labour expenses and project changes against the initial estimate throughout execution.",
-        priority: "Medium"
-      })
-    }
-
-    return suggestions
+        <div className="optimisation-result-item">
+          <span>Risk Level</span>
+          <strong className={`risk-label ${result.predicted_risk?.toLowerCase()}`}>
+            {result.predicted_risk}
+          </strong>
+        </div>
+      </div>
+    )
   }
 
-  const riskClass = result?.predicted_risk
-    ? result.predicted_risk.toLowerCase()
-    : ""
+  const difference = originalResult && modifiedResult
+    ? Number(originalResult.predicted_final_cost_inr) -
+      Number(modifiedResult.predicted_final_cost_inr)
+    : null
 
-  const recommendations =
-    result && predictionInputs
-      ? getRecommendations(predictionInputs, result)
-      : []
+  const selectedProject = projects.find(
+    item => String(item.id) === selectedId
+  )
 
   return (
     <div className="prediction-page">
       <div className="prediction-heading">
         <div>
           <h2>ML Cost Prediction</h2>
-          <p>Predict project cost and identify possible cost overrun risks.</p>
+          <p>Predict project costs and optimise expenses using What-If analysis.</p>
         </div>
       </div>
 
@@ -261,9 +213,9 @@ function Prediction() {
           value={selectedId}
           onChange={event => {
             setSelectedId(event.target.value)
-            setResult(null)
-            setPredictionInputs(null)
-            setCompletedActions({})
+            setInputs({})
+            setOriginalResult(null)
+            setModifiedResult(null)
             setError("")
           }}
         >
@@ -283,10 +235,10 @@ function Prediction() {
         )}
 
         <button
-          onClick={runPrediction}
+          onClick={runOriginalPrediction}
           disabled={loading || !selectedId}
         >
-          {loading ? "Analysing Project..." : "Run ML Prediction"}
+          {loading ? "Analysing..." : "Run Original Prediction"}
         </button>
       </div>
 
@@ -296,138 +248,123 @@ function Prediction() {
         </div>
       )}
 
-      {result && (
-        <div className="prediction-results">
-          <h3>Prediction Results</h3>
-
-          <div className="prediction-cards">
-            <div className="prediction-card">
-              <span>Initial Estimate</span>
-              <h2>{formatCurrency(result.initial_estimate_inr)}</h2>
-            </div>
-
-            <div className="prediction-card">
-              <span>Predicted Final Cost</span>
-              <h2>{formatCurrency(result.predicted_final_cost_inr)}</h2>
-            </div>
-
-            <div className="prediction-card">
-              <span>Predicted Overrun</span>
-              <h2>{formatCurrency(result.predicted_overrun_amount_inr)}</h2>
-              <p>{result.predicted_overrun_percent}%</p>
-            </div>
-
-            <div className="prediction-card">
-              <span>Risk Classification</span>
-              <h2 className={`risk-label ${riskClass}`}>
-                {result.predicted_risk}
-              </h2>
-            </div>
+      {originalResult && (
+        <>
+          <div className="optimisation-results">
+            <ResultCard
+              title="Original Project Prediction"
+              result={originalResult}
+            />
           </div>
 
-          <div className="risk-probability-section">
-            <h3>Risk Probability Analysis</h3>
-
-            {Object.entries(result.risk_probabilities || {}).map(
-              ([risk, probability]) => (
-                <div className="probability-row" key={risk}>
-                  <div className="probability-heading">
-                    <span>{risk}</span>
-                    <strong>{probability}%</strong>
-                  </div>
-
-                  <div className="probability-track">
-                    <div
-                      className={`probability-fill ${risk.toLowerCase()}`}
-                      style={{ width: `${probability}%` }}
-                    />
-                  </div>
-                </div>
-              )
-            )}
-          </div>
-
-          <div className="recommendations-section">
-            <div className="recommendations-heading">
-              <div>
-                <h3>Cost Overrun Prevention & Recommendations</h3>
-                <p>
-                  Suggested actions based on this project's cost inputs and predicted risk.
-                </p>
-              </div>
+          <div className="optimisation-editor">
+            <div className="optimisation-heading">
+              <h3>What-If Cost Optimisation</h3>
+              <p>
+                Change project factors below and check how the predicted cost changes.
+                These changes will not update your saved project.
+              </p>
             </div>
 
-            <div className="recommendation-progress">
-              <span>
-                Actions completed: {
-                  Object.values(completedActions).filter(Boolean).length
-                } / {recommendations.length}
-              </span>
+            <div className="optimisation-fields">
+              {editableFields.map(field => (
+                <div className="optimisation-field" key={field.key}>
+                  <label htmlFor={field.key}>
+                    {field.label}
+                  </label>
 
-              <div className="recommendation-progress-track">
-                <div
-                  className="recommendation-progress-fill"
-                  style={{
-                    width: `${
-                      recommendations.length
-                        ? Object.values(completedActions).filter(Boolean).length /
-                          recommendations.length * 100
-                        : 0
-                    }%`
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="recommendation-list">
-              {recommendations.map((item, index) => (
-                <div
-                  className={`recommendation-card ${
-                    completedActions[index] ? "completed" : ""
-                  }`}
-                  key={`${item.title}-${index}`}
-                >
-                  <div className="recommendation-top">
-                    <label className="recommendation-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={!!completedActions[index]}
-                        onChange={event =>
-                          setCompletedActions(previous => ({
-                            ...previous,
-                            [index]: event.target.checked
-                          }))
-                        }
-                      />
-                      <span>{item.title}</span>
-                    </label>
-
-                    <span
-                      className={`recommendation-priority ${item.priority.toLowerCase()}`}
+                  {field.type === "select" ? (
+                    <select
+                      id={field.key}
+                      value={inputs[field.key] ?? ""}
+                      onChange={event =>
+                        updateInput(field.key, event.target.value, "select")
+                      }
                     >
-                      {item.priority}
-                    </span>
-                  </div>
-
-                  <p>{item.reason}</p>
-
-                  <div className="recommendation-action">
-                    <strong>What to do:</strong>
-                    <span>{item.action}</span>
-                  </div>
+                      {field.options.map(option => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id={field.key}
+                      type="number"
+                      min={field.min}
+                      step={field.step || "any"}
+                      value={inputs[field.key] ?? ""}
+                      onChange={event =>
+                        updateInput(field.key, event.target.value, "number")
+                      }
+                    />
+                  )}
                 </div>
               ))}
             </div>
+
+            <button
+              className="optimisation-button"
+              onClick={runModifiedPrediction}
+              disabled={loading}
+            >
+              {loading ? "Calculating..." : "Predict With Modified Values"}
+            </button>
+          </div>
+        </>
+      )}
+
+      {modifiedResult && (
+        <div className="optimisation-comparison">
+          <h3>Original vs Modified Prediction</h3>
+
+          <div className="optimisation-results">
+            <ResultCard
+              title="Original Prediction"
+              result={originalResult}
+            />
+
+            <ResultCard
+              title="Modified Prediction"
+              result={modifiedResult}
+            />
           </div>
 
-          <p className="prediction-disclaimer">
-            These are model-generated estimates, not guaranteed final costs.
-            Recommendations are rule-based suggestions using project inputs
-            and predicted risk. Review them against actual project requirements
-            before taking action.
-          </p>
+          <div className="optimisation-summary">
+            <h3>Cost Difference</h3>
+
+            <strong className={difference >= 0 ? "cost-reduced" : "cost-increased"}>
+              {difference >= 0 ? "Predicted savings: " : "Predicted increase: "}
+              {formatCurrency(Math.abs(difference))}
+            </strong>
+
+            <p>
+              {difference > 0
+                ? "The modified configuration has a lower predicted final cost."
+                : difference < 0
+                  ? "The modified configuration has a higher predicted final cost."
+                  : "The modified configuration has the same predicted final cost."}
+            </p>
+
+            <p>
+              Risk changed from <strong>{originalResult.predicted_risk}</strong> to{" "}
+              <strong>{modifiedResult.predicted_risk}</strong>.
+            </p>
+          </div>
         </div>
       )}
+
+      {selectedProject && !originalResult && (
+        <p className="prediction-muted">
+          Run the original prediction to start changing project factors.
+        </p>
+      )}
+
+      <p className="prediction-disclaimer">
+        Predictions are estimates, not guaranteed savings. Modified values
+        should be checked for technical and operational feasibility before
+        changing the actual project.
+      </p>
     </div>
   )
 }
