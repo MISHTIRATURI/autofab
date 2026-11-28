@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://autofab-c88d.onrender.com/api/:path*"
+    }
+  ]
+}
