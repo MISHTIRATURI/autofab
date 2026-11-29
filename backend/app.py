@@ -1,9 +1,11 @@
+
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import pandas as pd
 import joblib
 import sqlite3
 import json
+import math
 from pathlib import Path
 from datetime import datetime, date
 
@@ -213,7 +215,6 @@ def update_company():
     return jsonify(dict(company))
 
 
-
 @app.route("/api/projects", methods=["GET"])
 def get_projects():
     connection = get_db()
@@ -245,7 +246,6 @@ def get_projects():
         result.append(project_data)
 
     return jsonify(result)
-
 
 
 @app.route("/api/projects", methods=["POST"])
@@ -314,6 +314,60 @@ def create_project():
         "message": "Project saved successfully",
         "project_id": project_id
     }), 201
+
+
+@app.route("/api/projects/<int:project_id>/prediction", methods=["POST"])
+def save_project_prediction(project_id):
+    data = request.get_json(silent=True)
+
+    if not data:
+        return jsonify({"error": "Prediction details are required"}), 400
+
+    try:
+        predicted_cost = float(data["predicted_cost"])
+        overrun_percent = float(data["overrun_percent"])
+        predicted_risk = str(data["predicted_risk"])
+
+        if not math.isfinite(predicted_cost) or not math.isfinite(overrun_percent):
+            raise ValueError("Prediction values must be valid numbers")
+
+        if predicted_cost < 0 or not predicted_risk.strip():
+            raise ValueError("Invalid prediction details")
+
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "Valid prediction details are required"}), 400
+
+    connection = get_db()
+
+    project = connection.execute(
+        "SELECT id FROM projects WHERE id = ?",
+        (project_id,)
+    ).fetchone()
+
+    if not project:
+        connection.close()
+        return jsonify({"error": "Project not found"}), 404
+
+    connection.execute("""
+        UPDATE projects
+        SET predicted_cost = ?,
+            overrun_percent = ?,
+            predicted_risk = ?
+        WHERE id = ?
+    """, (
+        predicted_cost,
+        overrun_percent,
+        predicted_risk,
+        project_id
+    ))
+
+    connection.commit()
+    connection.close()
+
+    return jsonify({
+        "status": "success",
+        "message": "Prediction saved successfully"
+    })
 
 
 @app.route("/api/projects/<int:project_id>", methods=["GET"])
@@ -651,6 +705,163 @@ def get_bookings():
 
     connection.close()
     return jsonify([dict(booking) for booking in bookings])
+
+
+@app.route("/api/optimise", methods=["POST"])
+def optimise():
+    try:
+        data = request.get_json()
+
+        if not data:
+            return jsonify({"error": "Please provide project details"}), 400
+
+        missing_fields = [
+            field for field in feature_columns
+            if field not in data
+        ]
+
+        if missing_fields:
+            return jsonify({
+                "error": "Missing required fields",
+                "missing_fields": missing_fields
+            }), 400
+
+        initial_estimate = float(data["initial_estimate_inr"])
+
+        if initial_estimate <= 0:
+            return jsonify({
+                "error": "Initial estimate must be greater than zero"
+            }), 400
+
+        original_input = pd.DataFrame(
+            [[data[field] for field in feature_columns]],
+            columns=feature_columns
+        )
+
+        original_cost = float(cost_model.predict(original_input)[0])
+        recommendations = []
+
+        scenarios = []
+
+        if data["material_quality"] == "Premium":
+            scenarios.append({
+                "field": "material_quality",
+                "factor": "Material Quality",
+                "reason": "Evaluate Standard material where it meets project requirements.",
+                "changes": {"material_quality": "Standard"}
+            })
+        elif data["material_quality"] == "Luxury":
+            scenarios.append({
+                "field": "material_quality",
+                "factor": "Material Quality",
+                "reason": "Evaluate Premium material where it meets project requirements.",
+                "changes": {"material_quality": "Premium"}
+            })
+
+        if float(data["led_screen_area_sqm"]) > 0:
+            scenarios.append({
+                "field": "led_screen_area_sqm",
+                "factor": "LED Screen Area",
+                "reason": "Evaluate a smaller LED display while maintaining event visibility.",
+                "changes": {
+                    "led_screen_area_sqm": round(float(data["led_screen_area_sqm"]) * 0.8, 2)
+                }
+            })
+
+        if float(data["branding_area_sqm"]) > 0:
+            scenarios.append({
+                "field": "branding_area_sqm",
+                "factor": "Branding Area",
+                "reason": "Evaluate a more efficient branding layout.",
+                "changes": {
+                    "branding_area_sqm": round(float(data["branding_area_sqm"]) * 0.8, 2)
+                }
+            })
+
+        if int(data["transport_trips"]) > 1:
+            scenarios.append({
+                "field": "transport_trips",
+                "factor": "Transport Trips",
+                "reason": "Evaluate whether logistics can be consolidated into fewer trips.",
+                "changes": {"transport_trips": int(data["transport_trips"]) - 1}
+            })
+
+        if int(data["design_revisions_at_quote"]) > 0:
+            scenarios.append({
+                "field": "design_revisions_at_quote",
+                "factor": "Design Revisions",
+                "reason": "Evaluate a more finalised design before quotation.",
+                "changes": {
+                    "design_revisions_at_quote": int(data["design_revisions_at_quote"]) - 1
+                }
+            })
+
+        if int(data["planned_installation_days"]) > 1:
+            scenarios.append({
+                "field": "planned_installation_days",
+                "factor": "Installation Duration",
+                "reason": "Evaluate whether installation planning can be made more efficient.",
+                "changes": {
+                    "planned_installation_days": int(data["planned_installation_days"]) - 1
+                }
+            })
+
+        for scenario in scenarios:
+            suggested_inputs = dict(data)
+            suggested_inputs.update(scenario["changes"])
+
+            field = scenario["field"]
+
+            if suggested_inputs[field] == data[field]:
+                continue
+
+            scenario_input = pd.DataFrame(
+                [[suggested_inputs[column] for column in feature_columns]],
+                columns=feature_columns
+            )
+
+            predicted_cost = float(
+                cost_model.predict(scenario_input)[0]
+            )
+
+            predicted_risk = str(
+                risk_model.predict(scenario_input)[0]
+            )
+
+            recommendations.append({
+                "field": field,
+                "factor": scenario["factor"],
+                "reason": scenario["reason"],
+                "original_value": data[field],
+                "suggested_value": suggested_inputs[field],
+                "predicted_final_cost_inr": round(predicted_cost, 2),
+                "predicted_risk": predicted_risk,
+                "predicted_savings_inr": round(
+                    original_cost - predicted_cost, 2
+                ),
+                "suggested_inputs": suggested_inputs
+            })
+
+        recommendations.sort(
+            key=lambda item: item["predicted_savings_inr"],
+            reverse=True
+        )
+
+        return jsonify({
+            "status": "success",
+            "recommendations": recommendations,
+            "message": (
+                "Alternative configurations evaluated using the trained ML models."
+                if recommendations else
+                "No alternative configurations were available for this project."
+            )
+        })
+
+    except (TypeError, ValueError, KeyError) as error:
+        return jsonify({"error": str(error)}), 400
+
+    except Exception as error:
+        return jsonify({"error": str(error)}), 500
 
 
 @app.route("/api/predict", methods=["POST"])
