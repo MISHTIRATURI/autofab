@@ -25,6 +25,51 @@ const editableFields = [
   { key: "estimated_other_cost_inr", label: "Other Cost (₹)", type: "number", min: 0 }
 ]
 
+function formatCurrency(value) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0
+  }).format(value || 0)
+}
+
+function ResultCard({ title, result }) {
+  if (!result) return null
+
+  return (
+    <div className="optimisation-result-card">
+      <h3>{title}</h3>
+
+      <div className="optimisation-result-item">
+        <span>Initial Estimate</span>
+        <strong>{formatCurrency(result.initial_estimate_inr)}</strong>
+      </div>
+
+      <div className="optimisation-result-item">
+        <span>Predicted Final Cost</span>
+        <strong>{formatCurrency(result.predicted_final_cost_inr)}</strong>
+      </div>
+
+      <div className="optimisation-result-item">
+        <span>Predicted Overrun</span>
+        <strong>{formatCurrency(result.predicted_overrun_amount_inr)}</strong>
+      </div>
+
+      <div className="optimisation-result-item">
+        <span>Overrun Percentage</span>
+        <strong>{result.predicted_overrun_percent}%</strong>
+      </div>
+
+      <div className="optimisation-result-item">
+        <span>Risk Level</span>
+        <strong className={`risk-label ${result.predicted_risk?.toLowerCase()}`}>
+          {result.predicted_risk}
+        </strong>
+      </div>
+    </div>
+  )
+}
+
 function Prediction() {
   const [projects, setProjects] = useState([])
   const [selectedId, setSelectedId] = useState("")
@@ -182,51 +227,6 @@ function Prediction() {
     }))
 
     setModifiedResult(null)
-  }
-
-  function formatCurrency(value) {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-      maximumFractionDigits: 0
-    }).format(value || 0)
-  }
-
-  function ResultCard({ title, result }) {
-    if (!result) return null
-
-    return (
-      <div className="optimisation-result-card">
-        <h3>{title}</h3>
-
-        <div className="optimisation-result-item">
-          <span>Initial Estimate</span>
-          <strong>{formatCurrency(result.initial_estimate_inr)}</strong>
-        </div>
-
-        <div className="optimisation-result-item">
-          <span>Predicted Final Cost</span>
-          <strong>{formatCurrency(result.predicted_final_cost_inr)}</strong>
-        </div>
-
-        <div className="optimisation-result-item">
-          <span>Predicted Overrun</span>
-          <strong>{formatCurrency(result.predicted_overrun_amount_inr)}</strong>
-        </div>
-
-        <div className="optimisation-result-item">
-          <span>Overrun Percentage</span>
-          <strong>{result.predicted_overrun_percent}%</strong>
-        </div>
-
-        <div className="optimisation-result-item">
-          <span>Risk Level</span>
-          <strong className={`risk-label ${result.predicted_risk?.toLowerCase()}`}>
-            {result.predicted_risk}
-          </strong>
-        </div>
-      </div>
-    )
   }
 
   const difference = originalResult && modifiedResult
